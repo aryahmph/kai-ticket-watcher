@@ -1,0 +1,24 @@
+[Unit]
+Description=KAI Ticket Watcher (KA Bukit Serelo Telegram Bot + Playwright)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/kai-ticket-watcher
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Jakarta
+ExecStart=/usr/bin/env node --env-file=/opt/kai-ticket-watcher/.env /opt/kai-ticket-watcher/src/index.ts
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kai-ticket-watcher
+
+# Hardening & safety
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Bot } from 'grammy';
+import type { AppConfig } from '../src/config.ts';
+import { AppDatabase } from '../src/db/database.ts';
+import type { SegmentAvailability, StationCode } from '../src/domain/types.ts';
+import { WatchScheduler } from '../src/scheduler/poller.ts';
+import { ScraperError } from '../src/scraper/errors.ts';
+
+function makeTestConfig(): AppConfig {
+  return {
+    telegramBotToken: '123456:TEST_TOKEN',
+    pollIntervalSeconds: 300,
+    pollJitterSeconds: 30,
+    playwrightHeadless: true,
+    timezone: 'Asia/Jakarta',
+    dataDir: '/tmp/kai-ticket-watcher-test',
+    sqlitePath: ':memory:',
+    chromiumProfileDir: '/tmp/kai-ticket-watcher-test/profile',
+    screenshotsDir: '/tmp/kai-ticket-watcher-test/screenshots',
+  };
+}
+
+function makeFakeBot() {
+  const sentMessages: Array<{ chatId: string | number; text: string }> = [];
+  const bot = {
+    api: {
+      sendMessage: async (chatId: string | number, text: string) => {
+        sentMessages.push({ chatId: String(chatId), text });
+        return { message_id: sentMessages.length };
+      },
+      sendPhoto: async (
+        chatId: string | number,
+        _photo: unknown,
+        other?: { caption?: string },
+      ) => {
+        sentMessages.push({
+          chatId: String(chatId),
+          text: other?.caption ?? '[photo]',
+        });
+        return { message_id: sentMessages.length };
+      },
+    },
+  } as unknown as Bot;
+  return { bot, sentMessages };
+}
+
+describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
+  it('deduplicates identical active watches and supports stopping watches', () => {
+    const db = new AppDatabase(':memory:');
+    try {
+      const first = db.createOrGetActiveWatch(
+        '987654321',
+        'LLG',
+        'KPT',
+        '2027-02-10',
+      );
+      const second = db.createOrGetActiveWatch(
+        '987654321',
+        'LLG',
+        'KPT',
+        '2027-02-10',
+      );
+      assert.equal(first.created, true);
+      assert.equal(second.created, false);
+      assert.equal(first.watch.id, second.watch.id);
+      assert.equal(db.listActiveWatches('987654321').length, 1);
+
+      db.stopWatch(first.watch.id, '987654321');
+      assert.equal(db.listActiveWatches('987654321').length, 0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('pauses polling and sends a Telegram warning only on the 3rd consecutive failure', async () => {
+    const db = new AppDatabase(':memory:');
+    const { bot, sentMessages } = makeFakeBot();
+    const config = makeTestConfig();
+
+    db.createOrGetActiveWatch('987654321', 'LLG', 'KPT', '2027-02-10');
+
+    const scheduler = new WatchScheduler({
+      config,
+      db,
+      bot,
+      sleepBetweenSegments: async () => undefined,
+      searchSegment: async () => {
+        throw new ScraperError(
+          'BLOCKED',
+          'Terdeteksi halaman tantangan Cloudflare / CAPTCHA di m.tiketkai.com.',
+        );
+      },
+    });
+
+    try {
+      // Strike 1 -> still RUNNING, no pause alert
+      await scheduler.runCycle();
+      assert.equal(db.getSystemState().polling_state, 'RUNNING');
+      assert.equal(db.getSystemState().consecutive_failures, 1);
+      assert.equal(sentMessages.length, 0);
+
+      // Strike 2 -> still RUNNING, no pause alert
+      await scheduler.runCycle();
+      assert.equal(db.getSystemState().polling_state, 'RUNNING');
+      assert.equal(db.getSystemState().consecutive_failures, 2);
+      assert.equal(sentMessages.length, 0);
+
+      // Strike 3 -> PAUSED + sends Telegram pause warning!
+      await scheduler.runCycle();
+      assert.equal(db.getSystemState().polling_state, 'PAUSED');
+      assert.equal(db.getSystemState().consecutive_failures, 3);
+      assert.equal(sentMessages.length, 1);
+      assert.match(sentMessages[0].text, /PEMANTAUAN DIJEDA SEMENTARA/);
+
+      // Resume resets failures to 0 and RUNNING
+      const resumed = db.resumePolling();
+      assert.equal(resumed.polling_state, 'RUNNING');
+      assert.equal(resumed.consecutive_failures, 0);
+    } finally {
+      scheduler.stop();
+      db.close();
+    }
+  });
+
+  it('sends Split alert once, stays silent on repeat, and sends Upgrade alert when Direct opens', async () => {
+    const db = new AppDatabase(':memory:');
+    const { bot, sentMessages } = makeFakeBot();
+    const config = makeTestConfig();
+
+    db.createOrGetActiveWatch('987654321', 'LLG', 'KPT', '2027-02-10');
+
+    let directOpen = false;
+    const searchSegment = async (
+      origin: StationCode,
+      destination: StationCode,
+      departureDate: string,
+    ): Promise<SegmentAvailability> => {
+      const isDirect = origin === 'LLG' && destination === 'KPT';
+      const isSplitLeg =
+        (origin === 'LLG' && destination === 'ME') ||
+        (origin === 'ME' && destination === 'KPT');
+      const available = isDirect ? directOpen : isSplitLeg;
+      return {
+        origin,
+        destination,
+        departureDate,
+        available,
+        trainName: 'KA Bukit Serelo',
+        departTime: '10:15',
+        arriveTime: '16:55',
+        seatsLeft: available ? 3 : 0,
+        priceRp: 32_000,
+        subClass: 'Ekonomi (C)',
+      };
+    };
+
+    const scheduler = new WatchScheduler({
+      config,
+      db,
+      bot,
+      searchSegment,
+      sleepBetweenSegments: async () => undefined,
+    });
+
+    try {
+      // Cycle 1: Split available -> alerts once
+      await scheduler.runCycle();
+      assert.equal(sentMessages.length, 1);
+      assert.match(sentMessages[0].text, /TIKET SAMBUNG/);
+
+      // Cycle 2: Still Split -> stays silent (anti-spam!)
+      await scheduler.runCycle();
+      assert.equal(sentMessages.length, 1);
+
+      // Cycle 3: Direct opens up -> sends UPGRADE alert!
+      directOpen = true;
+      await scheduler.runCycle();
+      assert.equal(sentMessages.length, 2);
+      assert.match(sentMessages[1].text, /TIKET LANGSUNG TERBUKA/);
+      assert.match(sentMessages[1].text, /Upgrade dari tiket sambung/);
+    } finally {
+      scheduler.stop();
+      db.close();
+    }
+  });
+});
