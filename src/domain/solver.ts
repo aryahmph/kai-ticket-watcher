@@ -127,6 +127,15 @@ export function rankSplitOptions(options: SplitRouteOption[]): SplitRouteOption[
   });
 }
 
+export interface SolveWatchRouteOptions {
+  /**
+   * When true, stops checking remaining intermediate stops as soon as any valid
+   * 2-leg split is found (used when the watch already alerted on SPLIT_2LEG/DIRECT
+   * so ranking additional splits would produce no Telegram notification).
+   */
+  stopOnFirstSplit?: boolean;
+}
+
 /**
  * Background Watch Route Solver (PRD Section 4A):
  * - Checks Direct first (stops immediately if available -> 1 search).
@@ -138,6 +147,7 @@ export async function solveWatchRoute(
   destination: StationCode,
   departureDate: string,
   fetchSegment: SegmentFetcher,
+  options: SolveWatchRouteOptions = {},
 ): Promise<WatchRouteResult> {
   let searchesPerformed = 0;
   const countedFetch: SegmentFetcher = async (o, d, dt) => {
@@ -171,6 +181,9 @@ export async function solveWatchRoute(
     const leg2 = await countedFetch(stop, destination, departureDate);
     if (leg2.available) {
       validSplits.push(buildSplitOption(stop, leg1, leg2));
+      if (options.stopOnFirstSplit) {
+        break;
+      }
     }
   }
 

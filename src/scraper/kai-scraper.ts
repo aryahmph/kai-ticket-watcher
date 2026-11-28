@@ -15,6 +15,15 @@ import {
 } from './parser.ts';
 
 const TIKETKAI_HOME_URL = 'https://m.tiketkai.com/home';
+const BLOCKED_RESOURCE_TYPES = new Set(['image', 'media', 'font']);
+const BLOCKED_TRACKER_HOSTS = [
+  'google-analytics.com',
+  'googletagmanager.com',
+  'doubleclick.net',
+  'googlesyndication.com',
+  'facebook.net',
+  'hotjar.com',
+];
 
 interface HomeFormState {
   originText: string;
@@ -63,15 +72,33 @@ export class KaiScraper {
         viewport: { width: 430, height: 932 },
         args: [
           '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--disable-gpu-compositing',
+          '--disable-software-rasterizer',
           '--no-first-run',
           '--no-default-browser-check',
           '--disable-background-networking',
+          '--disable-component-update',
+          '--disable-default-apps',
           '--disable-extensions',
           '--disable-sync',
+          '--no-pings',
           '--mute-audio',
         ],
       },
     );
+
+    await this.context.route('**/*', (route) => {
+      const req = route.request();
+      if (BLOCKED_RESOURCE_TYPES.has(req.resourceType())) {
+        return route.abort();
+      }
+      const url = req.url();
+      if (BLOCKED_TRACKER_HOSTS.some((host) => url.includes(host))) {
+        return route.abort();
+      }
+      return route.continue();
+    });
 
     const existingPages = this.context.pages();
     this.page = existingPages[0] ?? (await this.context.newPage());
@@ -108,11 +135,22 @@ export class KaiScraper {
         let initialStatus: number | null = null;
 
         if (!currentUrl.startsWith('https://m.tiketkai.com/home')) {
-          const response = await page.goto(TIKETKAI_HOME_URL, {
-            waitUntil: 'domcontentloaded',
-            timeout: 30_000,
-          });
-          initialStatus = response?.status() ?? null;
+          let returnedViaSpa = false;
+          if (currentUrl.startsWith('https://m.tiketkai.com/')) {
+            await page.goBack({ waitUntil: 'domcontentloaded', timeout: 4_000 }).catch(() => undefined);
+            returnedViaSpa = await page
+              .waitForURL('**/home*', { timeout: 2_000 })
+              .then(() => true)
+              .catch(() => false);
+          }
+
+          if (!returnedViaSpa) {
+            const response = await page.goto(TIKETKAI_HOME_URL, {
+              waitUntil: 'domcontentloaded',
+              timeout: 30_000,
+            });
+            initialStatus = response?.status() ?? null;
+          }
         }
 
         await this.waitForHomeReady(page);
@@ -120,7 +158,6 @@ export class KaiScraper {
 
         await this.configureStationsCollisionFree(page, origin, destination);
         await this.ensureDepartureDate(page, departureDate);
-        await this.ensureOneAdultPassenger(page);
         await page.waitForTimeout(180 + Math.round(Math.random() * 200));
 
         await this.submitSearchAndAwaitSchedule(
@@ -168,7 +205,8 @@ export class KaiScraper {
             text.includes('Tanggal Berangkat')
           );
         },
-        { timeout: 15_000 },
+        undefined,
+        { timeout: 15_000, polling: 250 },
       )
       .catch(() => undefined);
   }
@@ -185,13 +223,18 @@ export class KaiScraper {
         document.querySelectorAll<HTMLElement>('ion-card, [class*="_scheduleCard_"]'),
       ).filter((el) => el.checkVisibility());
       const hasEmptyMessage = new RegExp(emptyPatternSource, 'i').test(bodyText);
+      const hasBookingFormOrResults =
+        hasHomeForm || visibleCards.length > 0 || hasEmptyMessage;
       return {
-        title: document.title ?? '',
-        bodyText,
-        hasBookingFormOrResults:
-          hasHomeForm || visibleCards.length > 0 || hasEmptyMessage,
+        title: hasBookingFormOrResults ? '' : (document.title ?? ''),
+        bodyText: hasBookingFormOrResults ? '' : bodyText,
+        hasBookingFormOrResults,
       };
     }, EMPTY_SCHEDULE_REGEX.source);
+
+    if (snapshot.hasBookingFormOrResults) {
+      return;
+    }
 
     const html = await page.content();
     const safety = inspectPageSafety({
@@ -212,12 +255,13 @@ export class KaiScraper {
 
   private async readHomeFormState(page: Page): Promise<HomeFormState> {
     return page.evaluate(() => {
-      const readField = (label: string): string => {
-        const paragraphs = Array.from(document.querySelectorAll('p')).filter(
-          (p) => p.checkVisibility() && !p.closest('.ion-page-hidden'),
-        );
-        const labelEl = paragraphs.find(
-          (p) => (p.textContent ?? '').trim().toLowerCase() === label.toLowerCase(),
+      const visibleParagraphs = Array.from(document.querySelectorAll('p')).filter(
+        (p) => p.checkVisibility() && !p.closest('.ion-page-hidden'),
+      );
+
+      const readField = (labelLower: string): string => {
+        const labelEl = visibleParagraphs.find(
+          (p) => (p.textContent ?? '').trim().toLowerCase() === labelLower,
         );
         if (!labelEl?.parentElement) return '';
         const siblings = Array.from(labelEl.parentElement.querySelectorAll('p')).filter(
@@ -227,10 +271,10 @@ export class KaiScraper {
       };
 
       return {
-        originText: readField('Dari'),
-        destText: readField('Ke'),
-        dateText: readField('Tanggal Berangkat'),
-        passengerText: readField('Pilih Penumpang'),
+        originText: readField('dari'),
+        destText: readField('ke'),
+        dateText: readField('tanggal berangkat'),
+        passengerText: readField('pilih penumpang'),
       };
     });
   }
@@ -454,13 +498,6 @@ export class KaiScraper {
     }
   }
 
-  private async ensureOneAdultPassenger(page: Page): Promise<void> {
-    const state = await this.readHomeFormState(page);
-    if (/^1\s*dewasa$/i.test(state.passengerText.trim())) {
-      return;
-    }
-  }
-
   private async submitSearchAndAwaitSchedule(
     page: Page,
     origin: StationCode,
@@ -520,7 +557,7 @@ export class KaiScraper {
           monYear: monthYear,
           emptyPatternSource: EMPTY_SCHEDULE_REGEX.source,
         },
-        { timeout: 20_000 },
+        { timeout: 20_000, polling: 250 },
       )
       .catch(() => undefined);
 

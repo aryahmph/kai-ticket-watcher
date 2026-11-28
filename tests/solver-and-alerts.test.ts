@@ -146,6 +146,25 @@ describe('Background Watch Solver (PRD Section 4A)', () => {
     assert.equal(res.tier, 'SPLIT_2LEG');
     assert.equal(res.bestSplit?.via, 'ME');
   });
+
+  it('stops after the first valid split when stopOnFirstSplit is enabled', async () => {
+    const calls: string[] = [];
+    const res = await solveWatchRoute(
+      'LLG',
+      'KPT',
+      '2026-12-05',
+      async (o, d) => {
+        calls.push(`${o}->${d}`);
+        const isDirect = o === 'LLG' && d === 'KPT';
+        return makeSeg(o, d, !isDirect);
+      },
+      { stopOnFirstSplit: true },
+    );
+
+    assert.equal(res.tier, 'SPLIT_2LEG');
+    assert.equal(res.searchesPerformed, 3);
+    assert.deepEqual(calls, ['LLG->KPT', 'LLG->PBM', 'PBM->KPT']);
+  });
 });
 
 describe('Manual /check Solver & Same-Cycle Cache', () => {

@@ -17,3 +17,7 @@ SyslogIdentifier=kai-ticket-watcher-cron
 # Hardening & safety
 NoNewPrivileges=true
 PrivateTmp=true
+
+# CPU smoothing (prevent 5-minute Chromium cold-start bursts from saturating CPU)
+Nice=10
+CPUQuota=50%

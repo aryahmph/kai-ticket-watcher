@@ -136,6 +136,7 @@ export async function runPreparedWatchCycle(
         latest.dest_code,
         latest.departure_date,
         cycleCache.fetch,
+        { stopOnFirstSplit: latest.last_alert_tier !== 'NONE' },
       );
 
       const decision = evaluateAlertDecision(

@@ -1,4 +1,4 @@
-import { Api } from 'grammy';
+import type { Api } from 'grammy';
 import { loadConfig, validateBotConfig } from './config.ts';
 import { AppDatabase } from './db/database.ts';
 import { CycleSegmentCache, solveManualRoute } from './domain/solver.ts';
@@ -11,18 +11,42 @@ import {
 import {
   prepareWatchCycle,
   runPreparedWatchCycle,
+  type TelegramSender,
 } from './scheduler/poller.ts';
 import { withFileLock } from './scraper/file-lock.ts';
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+function createLazyTelegramSender(token: string): TelegramSender {
+  let apiPromise: Promise<Api> | null = null;
+  const getApi = (): Promise<Api> => {
+    if (!apiPromise) {
+      apiPromise = import('grammy').then(({ Api }) => new Api(token));
+    }
+    return apiPromise;
+  };
+
+  return {
+    api: {
+      sendMessage: (async (...args: Parameters<Api['sendMessage']>) => {
+        const api = await getApi();
+        return api.sendMessage(...args);
+      }) as Api['sendMessage'],
+      sendPhoto: (async (...args: Parameters<Api['sendPhoto']>) => {
+        const api = await getApi();
+        return api.sendPhoto(...args);
+      }) as Api['sendPhoto'],
+    },
+  };
+}
+
 async function runCycleCommand(applyJitter: boolean): Promise<void> {
   const config = loadConfig();
   validateBotConfig(config);
 
   const db = new AppDatabase(config.sqlitePath);
-  const sender = { api: new Api(config.telegramBotToken) };
+  const sender = createLazyTelegramSender(config.telegramBotToken);
 
   try {
     // Fast pre-check BEFORE loading Playwright or opening Chromium:
