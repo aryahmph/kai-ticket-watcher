@@ -1,12 +1,12 @@
 # KAI Ticket Watcher (`kai-ticket-watcher`)
 
-Bot Telegram pribadi untuk memantau kursi kosong **KA Bukit Serelo** (`LLG ↔ LT ↔ ME ↔ PBM ↔ KPT`) di [m.tiketkai.com](https://m.tiketkai.com/) setiap **~5 menit** — termasuk mencari **tiket sambung / ketengan (2 tiket)** di kereta pagi yang sama saat tiket langsung habis.
+Bot Discord pribadi untuk memantau kursi kosong **KA Bukit Serelo** (`LLG ↔ LT ↔ ME ↔ PBM ↔ KPT`) di [m.tiketkai.com](https://m.tiketkai.com/) setiap **~5 menit** — termasuk mencari **tiket sambung / ketengan (2 tiket)** di kereta pagi yang sama saat tiket langsung habis.
 
 ---
 
 ## Apa yang Dilakukan Bot Ini?
 
-1. **Cek Tiket Langsung lebih dulu** (contoh: `LLG → KPT`). Kalau ada kursi, langsung kirim notifikasi Telegram.
+1. **Cek Tiket Langsung lebih dulu** (contoh: `LLG → KPT`). Kalau ada kursi, langsung kirim notifikasi Discord.
 2. **Otomatis cari Tiket Sambung (maks. 2 tiket)** kalau tiket langsung habis (contoh: `LLG → ME` + `ME → KPT` di kereta yang sama, cukup pindah kursi di Muara Enim).
    - Mengurutkan opsi terbaik dari **total harga termurah**, lalu **rute awal terpanjang** (supaya pindah kursinya lebih dekat ke tujuan).
 3. **Cek Manual (`/check`) dengan rincian per potongan rute** sehingga tetap terlihat bagian mana yang masih tersedia dan bagian mana yang habis.
@@ -32,12 +32,16 @@ npm install
 npx playwright install chromium
 ```
 
-### 2. Isi Konfigurasi `.env`
+### 2. Buat Bot di Discord Developer Portal & Isi `.env`
+1. Buka [Discord Developer Portal](https://discord.com/developers/applications) → **New Application** → masuk ke tab **Bot** → klik **Reset Token** untuk mendapatkan `DISCORD_BOT_TOKEN`.
+2. Di tab **OAuth2 → URL Generator**, centang scope **`bot`** dan **`applications.commands`**, lalu centang permission **`Send Messages`**, **`Attach Files`**, dan **`View Channel`**. Buka URL invite yang dihasilkan untuk mengundang bot ke server pribadi kamu.
+3. Salin `.env.example` ke `.env`:
 ```bash
 cp .env.example .env
 ```
-Buka `.env` lalu isi:
-- `TELEGRAM_BOT_TOKEN` — dapatkan dari [`@BotFather`](https://t.me/BotFather)
+4. Buka `.env` lalu isi:
+- `DISCORD_BOT_TOKEN` — token bot dari Discord Developer Portal
+- `DISCORD_GUILD_ID` *(opsional)* — ID server Discord kamu agar slash command langsung muncul instan (kosongkan jika ingin global termasuk DM)
 - Untuk mencoba tampilan browser langsung di Mac, ubah `PLAYWRIGHT_HEADLESS=false`
 
 ### 3. Coba Cek Jadwal Tanpa Bot (Opsional)
@@ -46,10 +50,10 @@ PLAYWRIGHT_HEADLESS=false npm run scrape:smoke -- LLG KPT 2026-12-05
 ```
 
 ### 4. Jalankan Bot & Cron Worker
-Bot Telegram dan worker pengecekan dipisah agar **Chromium tidak terus-menerus terbuka di RAM** (hemat memori):
+Bot Discord dan worker pengecekan dipisah agar **Chromium tidak terus-menerus terbuka di RAM** (hemat memori):
 
 ```bash
-# Jalankan Bot Telegram (ringan, tanpa membuka Chromium terus-menerus)
+# Jalankan Bot Discord (ringan, tanpa membuka Chromium terus-menerus)
 npm start
 
 # Jalankan 1 siklus pengecekan pantauan (bisa dipanggil lewat cron / timer tiap ~5 menit)
@@ -64,17 +68,17 @@ npm test
 
 ---
 
-## Perintah di Telegram
+## Perintah di Discord (Slash Commands)
 
-Cukup ketik `/start` dan tekan tombol yang tersedia, atau gunakan perintah cepat:
+Cukup ketik `/start` di channel Discord (atau DM bot) dan tekan tombol yang tersedia, atau gunakan slash command cepat:
 
 | Perintah | Fungsi |
 | :--- | :--- |
 | `/start` | Buka menu utama dengan tombol interaktif |
-| `/watch` | Pantau kursi tiap ~5 menit (lewat tombol atau `/watch LLG KPT 2026-12-05`) |
+| `/watch` | Pantau kursi tiap ~5 menit (lewat tombol atau `/watch asal:LLG tujuan:KPT tanggal:2026-12-05`) |
 | `/check` | Cek kursi saat ini juga (+ rincian per potongan rute) |
 | `/list` | Lihat pantauan aktif beserta tombol **Cek** & **Hentikan** |
-| `/stop <id>` | Hentikan pantauan tertentu (contoh: `/stop 12`) |
+| `/stop` | Hentikan pantauan tertentu (lewat tombol atau `/stop id:12`) |
 | `/status` | Lihat kondisi bot dan jadwal pengecekan berikutnya |
 | `/resume` | Lanjutkan pemantauan jika sempat dijeda otomatis |
 

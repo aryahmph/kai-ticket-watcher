@@ -1,5 +1,5 @@
 [Unit]
-Description=KAI Ticket Watcher - Lightweight Telegram Bot
+Description=KAI Ticket Watcher - Lightweight Discord Bot
 After=network-online.target
 Wants=network-online.target
 

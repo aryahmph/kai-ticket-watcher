@@ -221,8 +221,8 @@ export function formatWatchListMessage(watches: WatchRow[]): string {
     return [
       '📋 Belum Ada Pantauan Aktif',
       '',
-      'Tekan "➕ Pantau Rute Baru" di bawah, atau ketik langsung:',
-      '/watch LLG KPT 2026-12-05',
+      'Tekan "➕ Pantau Rute Baru" di bawah, atau jalankan:',
+      '`/watch asal:LLG tujuan:KPT tanggal:2026-12-05`',
     ].join('\n');
   }
 

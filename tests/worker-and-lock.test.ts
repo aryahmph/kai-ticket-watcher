@@ -5,15 +5,13 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { parseWorkerManualStdout } from '../src/bot/worker-client.ts';
 import { AppDatabase } from '../src/db/database.ts';
-import { prepareWatchCycle, type TelegramSender } from '../src/scheduler/poller.ts';
+import { prepareWatchCycle, type MessageSender } from '../src/scheduler/poller.ts';
 import { withFileLock } from '../src/scraper/file-lock.ts';
 import { WORKER_JSON_PREFIX } from '../src/worker-protocol.ts';
 
-const dummySender: TelegramSender = {
-  api: {
-    sendMessage: (async () => ({ message_id: 1 })) as unknown as TelegramSender['api']['sendMessage'],
-    sendPhoto: (async () => ({ message_id: 1 })) as unknown as TelegramSender['api']['sendPhoto'],
-  },
+const dummySender: MessageSender = {
+  sendMessage: async () => undefined,
+  sendPhoto: async () => undefined,
 };
 
 describe('Separated Worker, File Lock & Idle Chromium Skipping', () => {

@@ -7,7 +7,7 @@ import { ScraperError } from '../scraper/errors.ts';
 
 /**
  * CLI smoke-test utility for testing Playwright scraping on Mac or VPS
- * without starting the Telegram bot:
+ * without starting the Discord bot:
  *
  * PLAYWRIGHT_HEADLESS=false npm run scrape:smoke -- LLG KPT 2026-12-05
  */

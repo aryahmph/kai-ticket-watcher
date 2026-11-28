@@ -1,7 +1,8 @@
 import path from 'node:path';
 
 export interface AppConfig {
-  telegramBotToken: string;
+  discordBotToken: string;
+  discordGuildId: string | null;
   pollIntervalSeconds: number;
   pollJitterSeconds: number;
   playwrightHeadless: boolean;
@@ -14,7 +15,8 @@ export interface AppConfig {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const telegramBotToken = (env.TELEGRAM_BOT_TOKEN ?? '').trim();
+  const discordBotToken = (env.DISCORD_BOT_TOKEN ?? '').trim();
+  const discordGuildId = (env.DISCORD_GUILD_ID ?? '').trim() || null;
 
   const pollIntervalSeconds = parsePositiveInt(env.POLL_INTERVAL_SECONDS, 300);
   const pollJitterSeconds = Math.min(
@@ -29,7 +31,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const dataDir = path.resolve(env.DATA_DIR ?? './data');
 
   return {
-    telegramBotToken,
+    discordBotToken,
+    discordGuildId,
     pollIntervalSeconds,
     pollJitterSeconds,
     playwrightHeadless,
@@ -44,11 +47,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
 export function validateBotConfig(config: AppConfig): void {
   if (
-    !config.telegramBotToken ||
-    config.telegramBotToken.includes('replace_with_your_bot_token')
+    !config.discordBotToken ||
+    config.discordBotToken.includes('replace_with_your_bot_token')
   ) {
     throw new Error(
-      'TELEGRAM_BOT_TOKEN belum diisi di file .env. Buat token lewat @BotFather di Telegram lalu tempel ke .env.',
+      'DISCORD_BOT_TOKEN belum diisi di file .env. Buat bot & token lewat Discord Developer Portal lalu tempel ke .env.',
     );
   }
 }

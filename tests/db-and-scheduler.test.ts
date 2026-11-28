@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Bot } from 'grammy';
 import type { AppConfig } from '../src/config.ts';
 import { AppDatabase } from '../src/db/database.ts';
 import type { SegmentAvailability, StationCode } from '../src/domain/types.ts';
-import { WatchScheduler } from '../src/scheduler/poller.ts';
+import { WatchScheduler, type MessageSender } from '../src/scheduler/poller.ts';
 import { ScraperError } from '../src/scraper/errors.ts';
 
 function makeTestConfig(): AppConfig {
   return {
-    telegramBotToken: '123456:TEST_TOKEN',
+    discordBotToken: 'TEST_DISCORD_BOT_TOKEN',
+    discordGuildId: null,
     pollIntervalSeconds: 300,
     pollJitterSeconds: 30,
     playwrightHeadless: true,
@@ -22,28 +22,17 @@ function makeTestConfig(): AppConfig {
   };
 }
 
-function makeFakeBot() {
-  const sentMessages: Array<{ chatId: string | number; text: string }> = [];
-  const bot = {
-    api: {
-      sendMessage: async (chatId: string | number, text: string) => {
-        sentMessages.push({ chatId: String(chatId), text });
-        return { message_id: sentMessages.length };
-      },
-      sendPhoto: async (
-        chatId: string | number,
-        _photo: unknown,
-        other?: { caption?: string },
-      ) => {
-        sentMessages.push({
-          chatId: String(chatId),
-          text: other?.caption ?? '[photo]',
-        });
-        return { message_id: sentMessages.length };
-      },
+function makeFakeSender() {
+  const sentMessages: Array<{ chatId: string; text: string }> = [];
+  const sender: MessageSender = {
+    sendMessage: async (chatId: string, text: string) => {
+      sentMessages.push({ chatId, text });
     },
-  } as unknown as Bot;
-  return { bot, sentMessages };
+    sendPhoto: async (chatId: string, _filePath: string, caption: string) => {
+      sentMessages.push({ chatId, text: caption || '[photo]' });
+    },
+  };
+  return { sender, sentMessages };
 }
 
 describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
@@ -74,9 +63,9 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
     }
   });
 
-  it('pauses polling and sends a Telegram warning only on the 3rd consecutive failure', async () => {
+  it('pauses polling and sends a Discord warning only on the 3rd consecutive failure', async () => {
     const db = new AppDatabase(':memory:');
-    const { bot, sentMessages } = makeFakeBot();
+    const { sender, sentMessages } = makeFakeSender();
     const config = makeTestConfig();
 
     db.createOrGetActiveWatch('987654321', 'LLG', 'KPT', '2027-02-10');
@@ -84,7 +73,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
     const scheduler = new WatchScheduler({
       config,
       db,
-      bot,
+      sender,
       sleepBetweenSegments: async () => undefined,
       searchSegment: async () => {
         throw new ScraperError(
@@ -107,7 +96,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
       assert.equal(db.getSystemState().consecutive_failures, 2);
       assert.equal(sentMessages.length, 0);
 
-      // Strike 3 -> PAUSED + sends Telegram pause warning!
+      // Strike 3 -> PAUSED + sends Discord pause warning!
       await scheduler.runCycle();
       assert.equal(db.getSystemState().polling_state, 'PAUSED');
       assert.equal(db.getSystemState().consecutive_failures, 3);
@@ -126,7 +115,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
 
   it('sends Split alert once, stays silent on repeat, and sends Upgrade alert when Direct opens', async () => {
     const db = new AppDatabase(':memory:');
-    const { bot, sentMessages } = makeFakeBot();
+    const { sender, sentMessages } = makeFakeSender();
     const config = makeTestConfig();
 
     db.createOrGetActiveWatch('987654321', 'LLG', 'KPT', '2027-02-10');
@@ -159,7 +148,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
     const scheduler = new WatchScheduler({
       config,
       db,
-      bot,
+      sender,
       searchSegment,
       sleepBetweenSegments: async () => undefined,
     });
@@ -186,7 +175,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
     }
   });
 
-  it('retries alert on next cycle and avoids scraper strikes when Telegram sendMessage fails', async () => {
+  it('retries alert on next cycle and avoids scraper strikes when Discord sendMessage fails', async () => {
     const db = new AppDatabase(':memory:');
     const config = makeTestConfig();
 
@@ -195,18 +184,15 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
 
     const sentMessages: Array<{ chatId: string; text: string }> = [];
     let failFirstChat = true;
-    const bot = {
-      api: {
-        sendMessage: async (chatId: string | number, text: string) => {
-          if (String(chatId) === '111111' && failFirstChat) {
-            throw new Error('Telegram network timeout');
-          }
-          sentMessages.push({ chatId: String(chatId), text });
-          return { message_id: sentMessages.length };
-        },
-        sendPhoto: async () => ({ message_id: 1 }),
+    const sender: MessageSender = {
+      sendMessage: async (chatId: string, text: string) => {
+        if (chatId === '111111' && failFirstChat) {
+          throw new Error('Discord network timeout');
+        }
+        sentMessages.push({ chatId, text });
       },
-    } as unknown as Bot;
+      sendPhoto: async () => undefined,
+    };
 
     const searchSegment = async (
       origin: StationCode,
@@ -228,7 +214,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
     const scheduler = new WatchScheduler({
       config,
       db,
-      bot,
+      sender,
       searchSegment,
       sleepBetweenSegments: async () => undefined,
     });
@@ -243,7 +229,7 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
       assert.equal(db.getSystemState().consecutive_failures, 0);
       assert.equal(db.getSystemState().polling_state, 'RUNNING');
 
-      // Cycle 2: Telegram recovers -> w1 alert is retried, w2 stays silent
+      // Cycle 2: Discord recovers -> w1 alert is retried, w2 stays silent
       failFirstChat = false;
       await scheduler.runCycle();
       assert.equal(sentMessages.length, 2);

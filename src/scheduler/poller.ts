@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { InputFile, type Api, type Bot } from 'grammy';
 import type { AppConfig } from '../config.ts';
 import type { AppDatabase } from '../db/database.ts';
 import { evaluateAlertDecision } from '../domain/alerts.ts';
@@ -15,6 +14,7 @@ import {
   nowIsoUtc,
 } from '../domain/time.ts';
 import type { WatchRow } from '../domain/types.ts';
+import type { MessageSender } from '../bot/discord-sender.ts';
 import {
   formatPauseAlertCaption,
   formatWatchAlertMessage,
@@ -25,14 +25,12 @@ import {
 } from '../bot/keyboards.ts';
 import { ScraperError } from '../scraper/errors.ts';
 
-export interface TelegramSender {
-  api: Pick<Api, 'sendMessage' | 'sendPhoto'>;
-}
+export type { MessageSender };
 
 export interface WatchCycleDependencies {
   config: AppConfig;
   db: AppDatabase;
-  bot: TelegramSender | Bot;
+  sender: MessageSender;
   searchSegment: SegmentFetcher;
   sleepBetweenSegments?: (ms: number) => Promise<void>;
 }
@@ -59,7 +57,7 @@ export interface CycleOutcome {
  */
 export async function prepareWatchCycle(
   db: AppDatabase,
-  bot: TelegramSender | Bot,
+  sender: MessageSender,
 ): Promise<PreparedCycleState> {
   const state = db.getSystemState();
   if (state.polling_state === 'PAUSED') {
@@ -78,7 +76,7 @@ export async function prepareWatchCycle(
       )
     ) {
       db.markWatchExpired(watch.id);
-      await bot.api
+      await sender
         .sendMessage(
           watch.chat_id,
           `⏰ Pantauan #${watch.id} (${watch.origin_code} → ${watch.dest_code}, ${formatDateIdMedium(watch.departure_date)}) selesai otomatis karena jam keberangkatan kereta sudah lewat.`,
@@ -100,7 +98,7 @@ export async function prepareWatchCycle(
 }
 
 /**
- * Executes one scraping cycle for the given active watches and updates SQLite state + Telegram alerts.
+ * Executes one scraping cycle for the given active watches and updates SQLite state + Discord alerts.
  */
 export async function runPreparedWatchCycle(
   deps: WatchCycleDependencies,
@@ -153,13 +151,13 @@ export async function runPreparedWatchCycle(
           decision.alertKind,
         );
         try {
-          await deps.bot.api.sendMessage(latest.chat_id, text, {
-            reply_markup: buildWatchAlertKeyboard(latest.id),
-            link_preview_options: { is_disabled: true },
+          await deps.sender.sendMessage(latest.chat_id, text, {
+            components: buildWatchAlertKeyboard(latest.id),
+            suppressEmbeds: true,
           });
         } catch (sendErr) {
           // Keep previous alert tier so the next cycle retries delivery,
-          // and avoid counting a transient Telegram error as a scraper strike.
+          // and avoid counting a transient Discord error as a scraper strike.
           nextTierToPersist = latest.last_alert_tier;
           console.error(
             `[scheduler] Failed to send watch alert #${latest.id} to ${latest.chat_id}:`,
@@ -201,7 +199,7 @@ export async function runPreparedWatchCycle(
     if (failureOutcome.justPaused) {
       await notifyThreeStrikePause(
         deps.db,
-        deps.bot,
+        deps.sender,
         reason,
         failureOutcome.state.consecutive_failures,
         screenshotPath,
@@ -215,13 +213,13 @@ export async function runPreparedWatchCycle(
 
 async function notifyThreeStrikePause(
   db: AppDatabase,
-  bot: TelegramSender | Bot,
+  sender: MessageSender,
   reason: string,
   failures: number,
   screenshotPath: string | null,
 ): Promise<void> {
   const caption = formatPauseAlertCaption(reason, failures);
-  const keyboard = buildResumeKeyboard();
+  const components = buildResumeKeyboard();
 
   const targetChats = new Set<string>(
     db.listActiveWatches().map((w) => w.chat_id),
@@ -233,13 +231,12 @@ async function notifyThreeStrikePause(
   for (const chatId of targetChats) {
     try {
       if (hasScreenshot && screenshotPath) {
-        await bot.api.sendPhoto(chatId, new InputFile(screenshotPath), {
-          caption,
-          reply_markup: keyboard,
+        await sender.sendPhoto(chatId, screenshotPath, caption, {
+          components,
         });
       } else {
-        await bot.api.sendMessage(chatId, caption, {
-          reply_markup: keyboard,
+        await sender.sendMessage(chatId, caption, {
+          components,
         });
       }
     } catch (sendErr) {
@@ -328,7 +325,7 @@ export class WatchScheduler {
   }
 
   private async executeCycleInternal(): Promise<void> {
-    const prepared = await prepareWatchCycle(this.deps.db, this.deps.bot);
+    const prepared = await prepareWatchCycle(this.deps.db, this.deps.sender);
     if (prepared.status === 'PAUSED') {
       return;
     }

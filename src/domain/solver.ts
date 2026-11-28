@@ -131,7 +131,7 @@ export interface SolveWatchRouteOptions {
   /**
    * When true, stops checking remaining intermediate stops as soon as any valid
    * 2-leg split is found (used when the watch already alerted on SPLIT_2LEG/DIRECT
-   * so ranking additional splits would produce no Telegram notification).
+   * so ranking additional splits would produce no Discord notification).
    */
   stopOnFirstSplit?: boolean;
 }

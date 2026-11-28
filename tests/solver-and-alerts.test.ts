@@ -254,7 +254,7 @@ describe('Anti-Spam Alert State Machine & Formatting (PRD Section 5)', () => {
     assert.equal(reopened.shouldAlert, true);
   });
 
-  it('formats Direct and 2-Ticket Split Telegram alerts with station names, times, and prices', async () => {
+  it('formats Direct and 2-Ticket Split Discord alerts with station names, times, and prices', async () => {
     const watch: WatchRow = {
       id: 12,
       chat_id: '987654321',
