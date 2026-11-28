@@ -5,11 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=ubuntu
+User=aryun
 WorkingDirectory=/opt/kai-ticket-watcher
 Environment=NODE_ENV=production
 Environment=TZ=Asia/Jakarta
-ExecStart=/usr/bin/env node --env-file=/opt/kai-ticket-watcher/.env /opt/kai-ticket-watcher/src/index.ts
+ExecStart=/home/aryun/.nvm/versions/node/v26.13.1/bin/node --env-file=/opt/kai-ticket-watcher/.env /opt/kai-ticket-watcher/src/index.ts
 Restart=always
 RestartSec=10
 StandardOutput=journal
