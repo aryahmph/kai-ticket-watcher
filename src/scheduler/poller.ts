@@ -143,7 +143,7 @@ export async function runPreparedWatchCycle(
         routeResult.tier,
       );
 
-      deps.db.updateWatchAfterCheck(latest.id, decision.nextTier, nowIsoUtc());
+      let nextTierToPersist = decision.nextTier;
 
       if (decision.shouldAlert && decision.alertKind) {
         const text = formatWatchAlertMessage(
@@ -151,11 +151,23 @@ export async function runPreparedWatchCycle(
           routeResult,
           decision.alertKind,
         );
-        await deps.bot.api.sendMessage(latest.chat_id, text, {
-          reply_markup: buildWatchAlertKeyboard(latest.id),
-          link_preview_options: { is_disabled: true },
-        });
+        try {
+          await deps.bot.api.sendMessage(latest.chat_id, text, {
+            reply_markup: buildWatchAlertKeyboard(latest.id),
+            link_preview_options: { is_disabled: true },
+          });
+        } catch (sendErr) {
+          // Keep previous alert tier so the next cycle retries delivery,
+          // and avoid counting a transient Telegram error as a scraper strike.
+          nextTierToPersist = latest.last_alert_tier;
+          console.error(
+            `[scheduler] Failed to send watch alert #${latest.id} to ${latest.chat_id}:`,
+            sendErr,
+          );
+        }
       }
+
+      deps.db.updateWatchAfterCheck(latest.id, nextTierToPersist, nowIsoUtc());
     }
 
     if (checkedCount === 0) {

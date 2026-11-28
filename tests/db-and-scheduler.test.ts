@@ -185,4 +185,73 @@ describe('SQLite Watch Store & 3-Strike Scheduler Safety', () => {
       db.close();
     }
   });
+
+  it('retries alert on next cycle and avoids scraper strikes when Telegram sendMessage fails', async () => {
+    const db = new AppDatabase(':memory:');
+    const config = makeTestConfig();
+
+    const w1 = db.createOrGetActiveWatch('111111', 'LLG', 'KPT', '2027-02-10').watch;
+    const w2 = db.createOrGetActiveWatch('222222', 'LLG', 'KPT', '2027-02-10').watch;
+
+    const sentMessages: Array<{ chatId: string; text: string }> = [];
+    let failFirstChat = true;
+    const bot = {
+      api: {
+        sendMessage: async (chatId: string | number, text: string) => {
+          if (String(chatId) === '111111' && failFirstChat) {
+            throw new Error('Telegram network timeout');
+          }
+          sentMessages.push({ chatId: String(chatId), text });
+          return { message_id: sentMessages.length };
+        },
+        sendPhoto: async () => ({ message_id: 1 }),
+      },
+    } as unknown as Bot;
+
+    const searchSegment = async (
+      origin: StationCode,
+      destination: StationCode,
+      departureDate: string,
+    ): Promise<SegmentAvailability> => ({
+      origin,
+      destination,
+      departureDate,
+      available: true,
+      trainName: 'KA Bukit Serelo',
+      departTime: '10:15',
+      arriveTime: '16:55',
+      seatsLeft: 4,
+      priceRp: 32_000,
+      subClass: 'Ekonomi (C)',
+    });
+
+    const scheduler = new WatchScheduler({
+      config,
+      db,
+      bot,
+      searchSegment,
+      sleepBetweenSegments: async () => undefined,
+    });
+
+    try {
+      // Cycle 1: chat 111111 fails to send, chat 222222 still succeeds, 0 scraper strikes
+      await scheduler.runCycle();
+      assert.equal(sentMessages.length, 1);
+      assert.equal(sentMessages[0].chatId, '222222');
+      assert.equal(db.getWatchById(w1.id)?.last_alert_tier, 'NONE');
+      assert.equal(db.getWatchById(w2.id)?.last_alert_tier, 'DIRECT');
+      assert.equal(db.getSystemState().consecutive_failures, 0);
+      assert.equal(db.getSystemState().polling_state, 'RUNNING');
+
+      // Cycle 2: Telegram recovers -> w1 alert is retried, w2 stays silent
+      failFirstChat = false;
+      await scheduler.runCycle();
+      assert.equal(sentMessages.length, 2);
+      assert.equal(sentMessages[1].chatId, '111111');
+      assert.equal(db.getWatchById(w1.id)?.last_alert_tier, 'DIRECT');
+    } finally {
+      scheduler.stop();
+      db.close();
+    }
+  });
 });
