@@ -2,11 +2,6 @@ import { Bot, type Context } from 'grammy';
 import type { AppConfig } from '../config.ts';
 import type { AppDatabase } from '../db/database.ts';
 import {
-  CycleSegmentCache,
-  solveManualRoute,
-  type SegmentFetcher,
-} from '../domain/solver.ts';
-import {
   formatStationLabel,
   getIntermediateStops,
   parseStationCode,
@@ -17,8 +12,7 @@ import {
   formatDateIdMedium,
   validateTravelDate,
 } from '../domain/time.ts';
-import type { StationCode } from '../domain/types.ts';
-import type { WatchScheduler } from '../scheduler/poller.ts';
+import type { ManualRouteResult, StationCode } from '../domain/types.ts';
 import {
   formatManualCheckMessage,
   formatStatusMessage,
@@ -39,8 +33,12 @@ import {
 export interface BotDependencies {
   config: AppConfig;
   db: AppDatabase;
-  searchSegment: SegmentFetcher;
-  getScheduler: () => WatchScheduler;
+  runManualCheck: (
+    origin: StationCode,
+    destination: StationCode,
+    departureDate: string,
+  ) => Promise<ManualRouteResult>;
+  triggerImmediateCycle: () => void;
 }
 
 const WELCOME_TEXT = [
@@ -228,7 +226,7 @@ export function createTelegramBot(deps: BotDependencies): Bot {
 
   bot.command('resume', async (ctx) => {
     deps.db.resumePolling();
-    deps.getScheduler().triggerImmediateCheck();
+    deps.triggerImmediateCycle();
     await ctx.reply(
       '▶️ Pemantauan dilanjutkan! Bot segera mengecek ulang rute yang aktif.',
     );
@@ -271,7 +269,7 @@ export function createTelegramBot(deps: BotDependencies): Bot {
 
     if (data === 'sys:resume') {
       deps.db.resumePolling();
-      deps.getScheduler().triggerImmediateCheck();
+      deps.triggerImmediateCycle();
       await ctx.answerCallbackQuery({ text: 'Pemantauan dilanjutkan!' });
       await ctx.reply(
         '▶️ Pemantauan dilanjutkan! Bot sedang mengecek ulang rute yang aktif.',
@@ -481,7 +479,7 @@ async function handleAddWatch(
   });
 
   if (created) {
-    deps.getScheduler().triggerImmediateCheck();
+    deps.triggerImmediateCycle();
   }
 }
 
@@ -505,12 +503,10 @@ async function executeManualCheckAndReply(
   );
 
   try {
-    const cache = new CycleSegmentCache(deps.searchSegment);
-    const result = await solveManualRoute(
+    const result = await deps.runManualCheck(
       origin,
       destination,
       departureDate,
-      cache.fetch,
     );
 
     const existingWatch =

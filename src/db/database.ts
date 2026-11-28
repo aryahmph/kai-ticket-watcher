@@ -54,9 +54,6 @@ export class AppDatabase {
 
       INSERT OR IGNORE INTO system_state (id, polling_state, consecutive_failures)
       VALUES (1, 'RUNNING', 0);
-
-      UPDATE watches SET origin_code = 'KPT' WHERE origin_code = 'PYK';
-      UPDATE watches SET dest_code = 'KPT' WHERE dest_code = 'PYK';
     `);
   }
 

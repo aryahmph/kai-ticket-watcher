@@ -61,6 +61,15 @@ export class KaiScraper {
         locale: 'id-ID',
         timezoneId: 'Asia/Jakarta',
         viewport: { width: 430, height: 932 },
+        args: [
+          '--disable-dev-shm-usage',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-background-networking',
+          '--disable-extensions',
+          '--disable-sync',
+          '--mute-audio',
+        ],
       },
     );
 

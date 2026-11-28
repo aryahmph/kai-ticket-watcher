@@ -9,6 +9,7 @@ export interface AppConfig {
   dataDir: string;
   sqlitePath: string;
   chromiumProfileDir: string;
+  chromiumLockPath: string;
   screenshotsDir: string;
 }
 
@@ -36,6 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dataDir,
     sqlitePath: path.join(dataDir, 'sqlite.db'),
     chromiumProfileDir: path.join(dataDir, 'chromium-profile'),
+    chromiumLockPath: path.join(dataDir, 'chromium.lock'),
     screenshotsDir: path.join(dataDir, 'screenshots'),
   };
 }

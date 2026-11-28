@@ -1,5 +1,5 @@
 [Unit]
-Description=KAI Ticket Watcher (KA Bukit Serelo Telegram Bot + Playwright)
+Description=KAI Ticket Watcher - Lightweight Telegram Bot
 After=network-online.target
 Wants=network-online.target
 

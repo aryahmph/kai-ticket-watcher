@@ -17,6 +17,7 @@ function makeTestConfig(): AppConfig {
     dataDir: '/tmp/kai-ticket-watcher-test',
     sqlitePath: ':memory:',
     chromiumProfileDir: '/tmp/kai-ticket-watcher-test/profile',
+    chromiumLockPath: '/tmp/kai-ticket-watcher-test/chromium.lock',
     screenshotsDir: '/tmp/kai-ticket-watcher-test/screenshots',
   };
 }

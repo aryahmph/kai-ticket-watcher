@@ -1,0 +1,12 @@
+[Unit]
+Description=Run KAI Ticket Watcher check every ~5 minutes (±30s jitter)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=4min 30s
+RandomizedDelaySec=60s
+AccuracySec=5s
+Unit=kai-ticket-watcher-cron.service
+
+[Install]
+WantedBy=timers.target

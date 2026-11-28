@@ -1,0 +1,19 @@
+[Unit]
+Description=KAI Ticket Watcher - One-Shot Ticket Check Worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/kai-ticket-watcher
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Jakarta
+ExecStart=/usr/bin/env node --env-file=/opt/kai-ticket-watcher/.env /opt/kai-ticket-watcher/src/worker.ts cycle
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kai-ticket-watcher-cron
+
+# Hardening & safety
+NoNewPrivileges=true
+PrivateTmp=true

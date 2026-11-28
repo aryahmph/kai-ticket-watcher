@@ -1,39 +1,30 @@
 import { loadConfig, validateBotConfig } from './config.ts';
 import { createTelegramBot } from './bot/bot.ts';
+import {
+  runManualCheckViaWorker,
+  triggerBackgroundCycleViaWorker,
+} from './bot/worker-client.ts';
 import { AppDatabase } from './db/database.ts';
-import { KaiScraper } from './scraper/kai-scraper.ts';
-import { WatchScheduler } from './scheduler/poller.ts';
 
 async function main(): Promise<void> {
   const config = loadConfig();
   validateBotConfig(config);
 
   const db = new AppDatabase(config.sqlitePath);
-  const scraper = new KaiScraper(config);
 
-  let scheduler!: WatchScheduler;
   const bot = createTelegramBot({
     config,
     db,
-    searchSegment: scraper.searchSegment,
-    getScheduler: () => scheduler,
-  });
-
-  scheduler = new WatchScheduler({
-    config,
-    db,
-    bot,
-    searchSegment: scraper.searchSegment,
+    runManualCheck: runManualCheckViaWorker,
+    triggerImmediateCycle: triggerBackgroundCycleViaWorker,
   });
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`\n[main] Received ${signal}, shutting down gracefully...`);
-    scheduler.stop();
+    console.log(`\n[bot] Received ${signal}, shutting down gracefully...`);
     await bot.stop().catch(() => undefined);
-    await scraper.close().catch(() => undefined);
     db.close();
     process.exit(0);
   };
@@ -52,18 +43,16 @@ async function main(): Promise<void> {
       { command: 'resume', description: 'Lanjutkan pantauan yang dijeda' },
     ])
     .catch((err) => {
-      console.warn('[main] Could not set Telegram command list:', err);
+      console.warn('[bot] Could not set Telegram command list:', err);
     });
 
-  scheduler.start();
-
   console.log(
-    `[main] KAI Ticket Watcher started (headless=${config.playwrightHeadless}, interval=${config.pollIntervalSeconds}s ± ${config.pollJitterSeconds}s).`,
+    '[bot] KAI Ticket Watcher Bot started (lightweight mode — Chromium runs only on-demand in worker/cron).',
   );
 
   await bot.start({
     onStart: (botInfo) => {
-      console.log(`[main] Telegram bot @${botInfo.username} is polling.`);
+      console.log(`[bot] Telegram bot @${botInfo.username} is polling.`);
     },
   });
 }

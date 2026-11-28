@@ -10,6 +10,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.ts",
     "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "cron": "node --env-file-if-exists=.env src/worker.ts cycle",
+    "cron:jitter": "node --env-file-if-exists=.env src/worker.ts cycle --jitter",
     "test": "node --test 'tests/**/*.test.ts'",
     "typecheck": "tsc --noEmit",
     "scrape:smoke": "node --env-file-if-exists=.env src/scripts/smoke-check.ts"

@@ -45,9 +45,15 @@ Buka `.env` lalu isi:
 PLAYWRIGHT_HEADLESS=false npm run scrape:smoke -- LLG KPT 2026-12-05
 ```
 
-### 4. Jalankan Bot
+### 4. Jalankan Bot & Cron Worker
+Bot Telegram dan worker pengecekan dipisah agar **Chromium tidak terus-menerus terbuka di RAM** (hemat memori):
+
 ```bash
+# Jalankan Bot Telegram (ringan, tanpa membuka Chromium terus-menerus)
 npm start
+
+# Jalankan 1 siklus pengecekan pantauan (bisa dipanggil lewat cron / timer tiap ~5 menit)
+npm run cron
 ```
 
 Untuk menjalankan pengecekan tipe & unit test:
@@ -93,11 +99,18 @@ npx playwright install --with-deps chromium
 cp .env.example .env
 nano .env
 
-# 4. Aktifkan service systemd agar jalan terus & otomatis menyala saat reboot
-sudo cp kai-ticket-watcher.service /etc/systemd/system/kai-ticket-watcher.service
+# 4. Aktifkan service Bot (jalan 24/7 ringan) + systemd timer (~5 menit sekali)
+sudo cp kai-ticket-watcher.service /etc/systemd/system/
+sudo cp kai-ticket-watcher-cron.service /etc/systemd/system/
+sudo cp kai-ticket-watcher-cron.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now kai-ticket-watcher
+sudo systemctl enable --now kai-ticket-watcher.service kai-ticket-watcher-cron.timer
 
-# 5. Pantau log bot
-journalctl -u kai-ticket-watcher -f
+# 5. Pantau log bot & worker cron
+journalctl -u kai-ticket-watcher -u kai-ticket-watcher-cron -f
+```
+
+**Alternatif pakai `crontab` biasa** (jika tidak memakai `systemd` timer):
+```cron
+*/5 * * * * cd /opt/kai-ticket-watcher && /usr/bin/env node --env-file=.env src/worker.ts cycle --jitter >> /var/log/kai-watcher-cron.log 2>&1
 ```
